@@ -22,7 +22,7 @@ The project follows one dataset through the full machine learning lifecycle, in 
 | Part 1 | Data understanding, preprocessing and leakage-free pipeline | Complete |
 | Part 2 | Naive Bayes vs decision tree baseline | Complete |
 | Part 3 | Ensembles, regularization and hyperparameter optimisation | Complete |
-| Part 4 | Neural network, unsupervised learning, interpretability and fairness | Upcoming |
+| Part 4 | Neural network, unsupervised learning, interpretability and fairness | Complete |
 | Part 5 | Final integration, written report and viva | Upcoming |
 
 ## Dataset
@@ -160,6 +160,39 @@ Part 3 tries to improve on the Part 2 ceiling (ROC-AUC about 0.75) with ensemble
 - **Ridge, Lasso and Elastic Net score almost the same** (CV PR-AUC about 0.40), because the data are large relative to the number of features. Lasso keeps 42 of 49 columns and drops redundant one-hot levels. The linear model still trails the ensembles, which shows that nonlinear effects and interactions carry real signal.
 - **Threshold tuning raised F1 for every model.** Class-weighted models need thresholds above 0.5 (XGBoost about 0.66), and unweighted ones need thresholds below 0.5. At its tuned threshold, about one in two of the clients XGBoost flags actually subscribes (precision 0.482 on the test set), against about one in nine overall.
 
+## Part 4: Neural Network, Unsupervised Learning, Interpretability and Fairness
+
+Part 4 adds a neural network and an unsupervised component, compares the network with tuned XGBoost (the best Part 3 model), and analyses interpretability and fairness.
+
+**Neural network:** a PyTorch multilayer perceptron (49 → 128 → 64 → 32 → 1, ReLU) wrapped as a scikit-learn estimator, so it uses the same preprocessing pipeline and cross-validation folds as every other model. It is trained with a class-weighted loss (`pos_weight`), dropout, AdamW weight decay, and early stopping on validation PR-AUC. Six configurations were compared on a split of the training set; two of them had regularization switched off.
+
+| MLP configuration (selection split) | Epochs | ROC-AUC | PR-AUC |
+|---|---|---|---|
+| 64-32, no regularization | 100 | 0.769 | 0.404 |
+| 64-32, dropout only | 100 | 0.791 | 0.435 |
+| 64-32, dropout + weight decay + early stopping | 30 | 0.798 | 0.451 |
+| **128-64-32, dropout + weight decay + early stopping** | 27 | 0.798 | **0.456** |
+
+### MLP vs Tuned XGBoost
+
+| Model | CV ROC-AUC | CV PR-AUC | Test ROC-AUC | Test PR-AUC | Test F1 |
+|---|---|---|---|---|---|
+| **XGBoost (tuned, Part 3)** | **0.798** | **0.453** | **0.807** | **0.473** | **0.501** |
+| MLP (PyTorch) | 0.783 | 0.427 | 0.794 | 0.445 | 0.485 |
+
+### Key Findings
+
+- **Regularization is essential for the MLP.** Without it, validation loss rises after about 20 epochs and validation PR-AUC falls from about 0.44 to 0.35 by epoch 100.
+- **XGBoost stays the best model.** The MLP is second best on the test set but is behind XGBoost in all five CV folds. The 95% bootstrap interval for the test PR-AUC difference is -0.041 to -0.012. The two models' predictions are highly correlated (0.90).
+- **PCA:** 10 of 49 components keep 80% of the variance. PC1 is contact history (`previously_contacted`, `pdays`, `previous`), and the subscription rate rises from 4.5% to 25% across PC1 deciles.
+- **k-means** on the client profile (age, balance, job, marital, education, loans) finds three weakly separated segments (silhouette 0.18): older married clients, affluent professionals (highest subscription rate, 15.3%) and younger mortgaged clients.
+- **SHAP and permutation importance** agree across both models. Month, contact channel, previous outcome and day of the call dominate. These partly reflect campaign timing and the 2008–2010 economic period, so they explain the model rather than client behaviour.
+- **Fairness:**
+  - Recall differs strongly by age: 45% for ages 30–59 against 85% for 60 and over. Selection rates are 9% against 62%.
+  - The gaps are mostly driven by real differences in subscription rates (10% vs 33%). Precision is similar across groups (46–49%).
+  - Removing `age` would not help, because `job` (retired) and `balance` act as proxies.
+  - We recommend using the model only to prioritise calls, capping calls per client, and monitoring metrics by group.
+
 ## How to Run
 
 1. Clone the repository:
@@ -167,7 +200,7 @@ Part 3 tries to improve on the Part 2 ceiling (ROC-AUC about 0.75) with ensemble
    git clone https://github.com/Ghaniaali/ML-Preprocessing.git
    cd ML-Preprocessing
    ```
-2. Install the dependencies (Part 3 adds `scipy` and `xgboost`):
+2. Install the dependencies (Part 3 adds `scipy` and `xgboost`; Part 4 adds `torch` and `shap`):
    ```bash
    pip install -r requirements.txt
    ```
@@ -177,7 +210,7 @@ Part 3 tries to improve on the Part 2 ceiling (ROC-AUC about 0.75) with ensemble
    jupyter notebook ML_Project.ipynb
    ```
 
-On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime → Run all**. XGBoost is already installed on Colab. The Part 3 hyperparameter searches take about 10–15 minutes.
+On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime → Run all**. XGBoost, PyTorch and SHAP are already installed on Colab. The full notebook takes about 30 minutes; most of that time is spent on the Part 3 hyperparameter searches.
 
 ## Limitations
 
@@ -185,6 +218,8 @@ On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime 
 - The cross-validation scores of tuned models are slightly optimistic because their settings were chosen on the training set; the held-out test set corrects for this.
 - The hyperparameter search budgets were modest, and a Bayesian search (e.g. Optuna) could find better XGBoost settings.
 - Class weighting inflates predicted probabilities, so they are not calibrated. Thresholds are tuned for decisions, but calibration is needed before the probabilities are used directly.
+- The strongest predictors (month, contact channel) partly encode when the bank ran its campaigns, and the data come from one Portuguese bank in 2008–2010. Results may not transfer to other periods or customers.
+- The fairness analysis covers only age and marital status, and the group of clients aged 60 and over is small (337 test clients), so its estimates are uncertain.
 
 ## References
 
@@ -199,6 +234,17 @@ On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime 
 - Tibshirani, R. (1996). Regression shrinkage and selection via the lasso. *Journal of the Royal Statistical Society, Series B*, 58(1), 267-288.
 - Zou, H., & Hastie, T. (2005). Regularization and variable selection via the elastic net. *Journal of the Royal Statistical Society, Series B*, 67(2), 301-320.
 - Bergstra, J., & Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research*, 13, 281-305.
+- Paszke, A., et al. (2019). PyTorch: An imperative style, high-performance deep learning library. *Advances in Neural Information Processing Systems 32*.
+- Srivastava, N., Hinton, G., Krizhevsky, A., Sutskever, I., & Salakhutdinov, R. (2014). Dropout: A simple way to prevent neural networks from overfitting. *Journal of Machine Learning Research*, 15, 1929-1958.
+- Loshchilov, I., & Hutter, F. (2019). Decoupled weight decay regularization. *International Conference on Learning Representations*.
+- Prechelt, L. (1998). Early stopping - but when? In *Neural Networks: Tricks of the Trade*, 55-69. Springer.
+- Jolliffe, I. T. (2002). *Principal Component Analysis* (2nd ed.). Springer.
+- Lloyd, S. (1982). Least squares quantization in PCM. *IEEE Transactions on Information Theory*, 28(2), 129-137.
+- Rousseeuw, P. J. (1987). Silhouettes: A graphical aid to the interpretation and validation of cluster analysis. *Journal of Computational and Applied Mathematics*, 20, 53-65.
+- Lundberg, S. M., & Lee, S.-I. (2017). A unified approach to interpreting model predictions. *Advances in Neural Information Processing Systems 30*.
+- Chouldechova, A. (2017). Fair prediction with disparate impact: A study of bias in recidivism prediction instruments. *Big Data*, 5(2), 153-163.
+- Hardt, M., Price, E., & Srebro, N. (2016). Equality of opportunity in supervised learning. *Advances in Neural Information Processing Systems 29*.
+- Grinsztajn, L., Oyallon, E., & Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? *Advances in Neural Information Processing Systems 35*.
 
 ## Acknowledgements
 
