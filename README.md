@@ -15,6 +15,17 @@ A Portuguese bank sells term deposits through phone campaigns. Only about 12% of
 
 The project follows one dataset through the full machine learning lifecycle, in five parts. Each part adds a clearly labelled section to a single, evolving Jupyter notebook.
 
+## Repository Contents
+
+| File | What it is |
+|---|---|
+| `ML_Project_Final.ipynb` | Final integrated notebook (Parts 1–5), with all outputs |
+| `ML_Project_Final_Report.pdf` | Final written report (9 pages) |
+| `model/term_deposit_model.joblib`, `model/metadata.json` | Final calibrated model and its metadata (threshold, input columns, versions, test scores) |
+| `score.py` | Command-line batch scoring of a client CSV with the final model |
+| `bank/bank-full.csv` | Dataset (UCI Bank Marketing) |
+| `requirements.txt` | Python dependencies |
+
 ## Project Status
 
 | Part | Focus | Status |
@@ -23,7 +34,7 @@ The project follows one dataset through the full machine learning lifecycle, in 
 | Part 2 | Naive Bayes vs decision tree baseline | Complete |
 | Part 3 | Ensembles, regularization and hyperparameter optimisation | Complete |
 | Part 4 | Neural network, unsupervised learning, interpretability and fairness | Complete |
-| Part 5 | Final integration, written report and viva | Upcoming |
+| Part 5 | Final integration, written report and viva | Complete |
 
 ## Dataset
 
@@ -193,6 +204,33 @@ Part 4 adds a neural network and an unsupervised component, compares the network
   - Removing `age` would not help, because `job` (retired) and `balance` act as proxies.
   - We recommend using the model only to prioritise calls, capping calls per client, and monitoring metrics by group.
 
+## Part 5: Final Integration, Deployment and Responsible Use
+
+Part 5 consolidates Parts 1–4 into one notebook and report. It also tests the final model under two conditions that a random split hides, packages the model, and adds deployment, monitoring and responsible-use guidance.
+
+**Final model:** tuned XGBoost inside the Part 1 preprocessing pipeline, with isotonic probability calibration.
+
+| Check | Result |
+|---|---|
+| Held-out test set (random split) | ROC-AUC 0.807, PR-AUC 0.473, F1 0.50; the top 10% of the ranking holds 45% of all subscribers |
+| Later campaigns (train on first 80% of rows, test on last 20%) | Subscription rate rises from 6.7% to 31.6%; ROC-AUC falls to 0.676 (logistic regression: 0.689) |
+| Feature drift (PSI, earlier vs later) | Major shifts in `month` (1.11), `poutcome` (0.97), `contact` (0.96), `previously_contacted`, `pdays`; client profile stable |
+| Calibration (isotonic) | Brier score 0.148 → 0.080; mean predicted probability 0.355 → 0.116 (actual 0.117); 538 expected vs 565 actual subscribers among flagged clients |
+
+**Key findings**
+- Random-split scores overstate how the model will do on future campaigns. The most important features are also the ones that drift most, so the model must be retrained on recent campaigns and validated in time order.
+- Calibration keeps the ranking and turns the scores into usable probabilities for planning call lists.
+- **Deployment:** the model runs as a batch job before each campaign (`score.py`). We monitor input quality, feature drift (PSI), performance once outcomes are known, calibration, and fairness metrics by group, and retrain after each campaign or quarter.
+- **Responsible use:** the model only orders calls, with a human in every conversation. It is never used for credit, pricing or denying the product. Safeguards: call caps, extra care for clients aged 60 and over, and fairness reporting by group.
+
+### Scoring new clients
+
+```bash
+python score.py clients.csv scored_clients.csv
+```
+
+`clients.csv` uses the layout of `bank-full.csv` (separator `;`). The script repeats the Part 1 row-level cleaning and writes each client's probability, call flag and priority rank.
+
 ## How to Run
 
 1. Clone the repository:
@@ -207,10 +245,10 @@ Part 4 adds a neural network and an unsupervised component, compares the network
 3. Make sure the dataset is at `bank/bank-full.csv` (included in the repository). The notebook loads it from there.
 4. Launch Jupyter and run the notebook from top to bottom:
    ```bash
-   jupyter notebook ML_Project.ipynb
+   jupyter notebook ML_Project_Final.ipynb
    ```
 
-On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime → Run all**. XGBoost, PyTorch and SHAP are already installed on Colab. The full notebook takes about 30 minutes; most of that time is spent on the Part 3 hyperparameter searches.
+On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime → Run all**. XGBoost, PyTorch and SHAP are already installed on Colab. The full notebook takes about 35 minutes; most of that time is spent on the Part 3 hyperparameter searches.
 
 ## Limitations
 
@@ -218,6 +256,7 @@ On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime 
 - The cross-validation scores of tuned models are slightly optimistic because their settings were chosen on the training set; the held-out test set corrects for this.
 - The hyperparameter search budgets were modest, and a Bayesian search (e.g. Optuna) could find better XGBoost settings.
 - Class weighting inflates predicted probabilities, so they are not calibrated. Thresholds are tuned for decisions, but calibration is needed before the probabilities are used directly.
+- On later campaigns (time-ordered split) the subscription rate rises from 6.7% to 31.6% and ROC-AUC falls to about 0.68, so the model needs regular retraining.
 - The strongest predictors (month, contact channel) partly encode when the bank ran its campaigns, and the data come from one Portuguese bank in 2008–2010. Results may not transfer to other periods or customers.
 - The fairness analysis covers only age and marital status, and the group of clients aged 60 and over is small (337 test clients), so its estimates are uncertain.
 
@@ -245,6 +284,9 @@ On Google Colab, upload the notebook and `bank-full.csv`, then choose **Runtime 
 - Chouldechova, A. (2017). Fair prediction with disparate impact: A study of bias in recidivism prediction instruments. *Big Data*, 5(2), 153-163.
 - Hardt, M., Price, E., & Srebro, N. (2016). Equality of opportunity in supervised learning. *Advances in Neural Information Processing Systems 29*.
 - Grinsztajn, L., Oyallon, E., & Varoquaux, G. (2022). Why do tree-based models still outperform deep learning on typical tabular data? *Advances in Neural Information Processing Systems 35*.
+- Niculescu-Mizil, A., & Caruana, R. (2005). Predicting good probabilities with supervised learning. *Proceedings of the 22nd International Conference on Machine Learning*, 625-632.
+- Sculley, D., et al. (2015). Hidden technical debt in machine learning systems. *Advances in Neural Information Processing Systems 28*.
+- Mitchell, M., et al. (2019). Model cards for model reporting. *Proceedings of the Conference on Fairness, Accountability, and Transparency*, 220-229.
 
 ## Acknowledgements
 
