@@ -1,0 +1,34 @@
+{
+  "model": "XGBoost (tuned) + isotonic calibration, inside the Part 1 preprocessing pipeline",
+  "threshold": 0.227,
+  "input_columns": [
+    "age",
+    "job",
+    "marital",
+    "education",
+    "default",
+    "balance",
+    "housing",
+    "loan",
+    "contact",
+    "day",
+    "month",
+    "campaign",
+    "pdays",
+    "previous",
+    "poutcome",
+    "previously_contacted"
+  ],
+  "trained_on": "36168 clients (stratified 80% of bank-full.csv)",
+  "test_scores": {
+    "roc_auc": 0.8074,
+    "pr_auc": 0.4715,
+    "f1": 0.4998
+  },
+  "training_subscription_rate": 0.117,
+  "versions": {
+    "scikit-learn": "1.6.1",
+    "xgboost": "3.4.1",
+    "pandas": "3.0.5"
+  }
+}
